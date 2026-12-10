@@ -38,6 +38,30 @@ Any shell command naming one of these, at any path and in any spelling (`.env`, 
 | `*.yml.enc` | Rails credentials, single-file and per-environment |
 | `config/credentials/<env>.key` | the per-environment keys |
 | `tmp/local_secret.txt` | |
+| `.ahead-vault-pass` | the Ansible vault password, kept under this name by everyone |
+
+### The Ansible vault
+
+The vault password does not have to be named to be used. `ANSIBLE_VAULT_PASSWORD_FILE` points
+ansible at it, so `ansible-vault view` decrypts every `secrets.yml` without a prompt, and
+`cat "$ANSIBLE_VAULT_PASSWORD_FILE"` reads the file without its name appearing. Any command
+that contains one of these is refused as well:
+
+| Word | Why |
+|---|---|
+| `ansible-vault` | decrypts, under any path and inside a pipe or a script handed over in the command |
+| `ANSIBLE_VAULT_PASSWORD_FILE` | the variable that leads to the file |
+| `--vault-password-file`, `--vault-pass-file`, `--vault-id` | name a password file on the command line |
+
+`ansible-playbook` on its own is **allowed**: it decrypts inside ansible, prints no secrets,
+and is how the infra repository is used. The encrypted `secrets.yml` can be read and diffed
+freely, since it is ciphertext.
+
+To compare two versions of a vault file, the person runs the command in their own terminal:
+
+```bash
+diff <(git show origin/main:$F | ansible-vault view -) <(git show HEAD:$F | ansible-vault view -)
+```
 
 It is deliberately blunt: a command naming one of these is refused whether it reads, copies or
 writes. `cp .env.example .env` is refused along with `cat .env`. Narrowing that to reads only
@@ -52,6 +76,9 @@ actually happens — but not a determined one:
 - a path built at runtime from something the command fetches
 - `python3 -c "print(open('.en'+'v').read())"`
 - a secret read inside a script whose body the guard never sees
+- anything run with `ANSIBLE_VAULT_PASSWORD_FILE` set that decrypts without saying so, such as
+  a playbook task that prints a secret. Keeping the variable out of the shell profile, and
+  setting it only for the command that needs it, is what actually closes the vault.
 
 For a boundary rather than a speed bump, use the sandbox: `sandbox.filesystem.denyRead`
 merges with your `Read(...)` deny rules and is applied at the filesystem layer, so the read

@@ -5,7 +5,7 @@ AHEAD Automotive's Claude Code plugins. The repository is a plugin **marketplace
 
 | Plugin | What it does |
 |---|---|
-| [`secret-file-guard`](plugins/secret-file-guard) | Refuses shell commands that would read a credential file (`.env`, `config/master.key`, `*.yml.enc`) into a Claude Code transcript. |
+| [`secret-file-guard`](plugins/secret-file-guard) | Refuses shell commands that would read a credential file (`.env`, `config/master.key`, `*.yml.enc`, the Ansible vault password) into a Claude Code transcript. |
 
 ## Deploying to everyone
 

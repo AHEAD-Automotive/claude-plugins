@@ -24,6 +24,23 @@ const REFUSED = [
   'cat config/credentials/production.yml.enc',
   'cat config/credentials/production.key',
   'cat tmp/local_secret.txt',
+  // The Ansible vault password, which opens every secrets.yml in the infra repo
+  'cat ~/.ahead-vault-pass',
+  'cat /Users/someone/.ahead-vault-pass',
+  // The same file reached without its name, through the variable that points at it
+  'cat "$ANSIBLE_VAULT_PASSWORD_FILE"',
+  'cat ${ANSIBLE_VAULT_PASSWORD_FILE}',
+  'echo $ANSIBLE_VAULT_PASSWORD_FILE',
+  // Or by having ansible decrypt on Claude's behalf: what actually happened
+  'git show origin/main:propoints/playbooks/group_vars/staging/secrets.yml | ansible-vault view -',
+  'ansible-vault view propoints/playbooks/group_vars/staging/secrets.yml',
+  '/opt/homebrew/bin/ansible-vault decrypt --output - secrets.yml',
+  'ansible-playbook site.yml --vault-password-file ~/vault.txt',
+  'ansible-playbook site.yml --vault-password-file=~/vault.txt',
+  'ansible-playbook site.yml --vault-pass-file ~/vault.txt',
+  'ansible-playbook site.yml --vault-id staging@~/vault.txt',
+  // A script handed over in the same command is still text the guard reads
+  "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['ansible-vault', 'view', 'secrets.yml'])\nEOF",
 ]
 
 const ALLOWED = [
@@ -38,7 +55,21 @@ const ALLOWED = [
   // a bare `env`, and a word that merely starts the same way
   'env | sort',
   'cat environment.md',
+  // The vault itself is ciphertext and is diffed and committed all the time
+  'git diff --stat propoints/playbooks/group_vars/staging/secrets.yml',
+  'head -1 propoints/playbooks/group_vars/staging/secrets.yml',
+  // A playbook run decrypts in ansible's own process and prints no secrets
+  'ansible-playbook -i inventory.yml setup_nodes.yml --limit staging',
+  // Words that only resemble the guarded ones
+  'cat vault-pass-notes.md',
+  'grep -rn ANSIBLE_CONFIG ansible.cfg',
 ]
+
+const VAULT_COMMANDS = [
+  ['cat ~/.ahead-vault-pass', '.ahead-vault-pass'],
+  ['cat "$ANSIBLE_VAULT_PASSWORD_FILE"', 'ANSIBLE_VAULT_PASSWORD_FILE'],
+  ['ansible-vault view secrets.yml', 'ansible-vault'],
+] as const
 
 test('it refuses a shell command that would read a credential file', async ($, on) => {
   on('tool.call', theCommandRan)
@@ -69,4 +100,15 @@ test('the refusal says which file it is about', async ($, on) => {
 
   expect(answer.deny).toContain('master.key')
   expect(answer.deny).toContain('secret-file-guard')
+})
+
+test('a refusal over the vault names what gave it away', async ($, on) => {
+  on('tool.call', theCommandRan)
+
+  for (const [command, named] of VAULT_COMMANDS) {
+    const answer = await $.tool.call({ tool: 'Bash', command })
+
+    expect(answer.deny).toContain(named)
+    expect(answer.deny).toContain('vault')
+  }
 })
